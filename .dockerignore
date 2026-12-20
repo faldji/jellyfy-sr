@@ -1,0 +1,16 @@
+.venv
+.git
+.gitignore
+.pytest_cache
+.mypy_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+tests
+.env
+dump.sql
+models
+*:Zone.Identifier
+*.md
+!README.md

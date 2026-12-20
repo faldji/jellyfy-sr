@@ -1,0 +1,50 @@
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: jellyfy
+      POSTGRES_PASSWORD: jellyfy
+      POSTGRES_DB: jellyfy_sr
+    ports:
+      - "5432:5432"
+    volumes:
+      - jellyfy_pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jellyfy -d jellyfy_sr"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    image: faldji/jellyfy-sr:0.1.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      JELLYFY_CONFIG: /app/config/default.yaml
+      JELLYFY_DATABASE__URL: postgresql+psycopg://jellyfy:jellyfy@db:5432/jellyfy_sr
+      JELLYFY_JELLYFIN__BASE_URL: ${JELLYFY_JELLYFIN__BASE_URL:-http://jellyfin:8096}
+      JELLYFY_JELLYFIN__API_TOKEN: ${JELLYFY_JELLYFIN__API_TOKEN:-}
+      JELLYFY_ADMIN__TOKEN: ${JELLYFY_ADMIN__TOKEN:-}
+      JELLYFY_SYNC__INTERVAL_MINUTES: ${JELLYFY_SYNC__INTERVAL_MINUTES:-5}
+    volumes:
+      - ./models:/app/models
+      - ${JELLYFY_MEDIA_PATH:-/mnt/music}:/media/music:ro
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  jellyfy_pg:

@@ -1,0 +1,58 @@
+server:
+  host: "0.0.0.0"
+  port: 8000
+
+database:
+  url: "postgresql+psycopg://jellyfy:jellyfy@127.0.0.1:5432/jellyfy_sr"
+
+jellyfin:
+  base_url: "http://jellyfin:8096"
+  api_token: ""
+
+media:
+  paths:
+    - "/media/music"
+
+recommendation:
+  default_limit: 20
+  candidate_target: 800
+  hybrid_lambda: 0.70
+  exploration_rate:
+    HOME: 0.10
+    NEXT: 0.10
+    TRACK_RADIO: 0.10
+    ARTIST_RADIO: 0.10
+    ALBUM_RADIO: 0.10
+    DISCOVER: 0.20
+
+training:
+  schedule: "daily"
+  minimum_new_events: 500
+  train_fraction: 0.70
+  validation_fraction: 0.15
+  test_fraction: 0.15
+  models_dir: "models"
+  oof_folds: 5
+  random_seed: 42
+  auto_promote: false
+  minimum_relevant_listens: 20
+
+embeddings:
+  interval_minutes: 15
+  recent_window: 50
+  audio_seconds: 30
+  sample_rate: 22050
+  audio_batch_size: 40
+
+session:
+  inactivity_minutes: 30
+
+sync:
+  interval_minutes: 5
+  page_size: 200
+
+outcomes:
+  later_replay_days: 7
+  favorite_window_days: 30
+  training_ready_hours: 24
+  interval_minutes: 5

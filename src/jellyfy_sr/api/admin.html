@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jellyfy SR admin</title>
+  <style>
+    :root {
+      --bg: #0e1014;
+      --panel: #171a21;
+      --panel-2: #1d2129;
+      --line: #2a2f3a;
+      --text: #f3f4f6;
+      --muted: #9aa3b2;
+      --accent: #3dd68c;
+      --accent-dim: #163526;
+      --warn: #f0b429;
+      --warn-dim: #3a2d0f;
+      --bad: #ff6b6b;
+      --bad-dim: #3a1717;
+      --info: #6cb6ff;
+      --btn: #232833;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.45 ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; }
+    main { padding: 20px 22px 56px; max-width: 1180px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .card, .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .card { border-left: 3px solid var(--line); }
+    .card.tone-ok { border-left-color: var(--accent); }
+    .card.tone-watch { border-left-color: var(--warn); }
+    .card.tone-action { border-left-color: var(--bad); }
+    .card .n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .card .l { color: var(--muted); font-size: 12px; }
+    .card .s { color: var(--muted); font-size: 11px; margin-top: 4px; }
+    .ok { color: var(--accent); }
+    .bad { color: var(--bad); }
+    .warn { color: var(--warn); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+    button, input, select {
+      background: var(--btn);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent-dim); border-color: #1f5a3c; color: var(--accent); }
+    button.danger { border-color: #5a2424; color: var(--bad); }
+    button.focus-act {
+      box-shadow: 0 0 0 2px var(--accent);
+      border-color: var(--accent);
+    }
+    button:disabled { opacity: .5; cursor: wait; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 600; }
+    .login { max-width: 360px; margin: 12vh auto; }
+    .login input { width: 100%; margin: 10px 0; }
+    .hint { color: var(--muted); font-size: 12px; }
+    .reading {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 16px;
+      max-width: 78ch;
+    }
+    #banner { margin: 12px 22px 0; padding: 10px 12px; border-radius: 8px; display: none; }
+    #banner.show { display: block; }
+    #banner.info { background: var(--accent-dim); }
+    #banner.err { background: var(--bad-dim); }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .split3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+    @media (max-width: 900px) {
+      .split, .split3 { grid-template-columns: 1fr; }
+      header { flex-direction: column; }
+    }
+    .attn { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+    .attn-item {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 12px;
+      align-items: start;
+    }
+    .attn-item.sev-action { background: #221416; border-color: #5a2424; }
+    .attn-item.sev-watch { background: var(--warn-dim); border-color: #6a5214; }
+    .attn-item.sev-running { background: #162033; border-color: #2a4a7a; }
+    .attn-item.sev-ok { background: #122018; border-color: #1f5a3c; }
+    .chip {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .chip.action { background: var(--bad-dim); color: var(--bad); }
+    .chip.watch { background: #4a3a12; color: var(--warn); }
+    .chip.running { background: #1a3358; color: var(--info); }
+    .chip.ok { background: var(--accent-dim); color: var(--accent); }
+    .attn-item h3 { margin: 0 0 4px; font-size: 15px; }
+    .attn-item .detail { margin: 0 0 6px; }
+    .attn-item .next { margin: 0; color: var(--muted); font-size: 13px; }
+    .kv { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+    .kv:last-child { border-bottom: 0; }
+    .kv span { color: var(--muted); }
+    .empty { color: var(--muted); padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <div id="gate" class="login panel">
+    <h1>Jellyfy SR</h1>
+    <p class="hint" id="gateHint">Enter the admin token from <code>JELLYFY_ADMIN__TOKEN</code>.</p>
+    <input id="token" type="password" placeholder="Admin token" />
+    <button class="primary" id="enter">Open dashboard</button>
+    <p class="hint" id="gateErr"></p>
+  </div>
+
+  <div id="app" hidden>
+    <header>
+      <div>
+        <h1>Jellyfy SR</h1>
+        <div class="hint" id="healthLine"></div>
+      </div>
+      <div class="row" style="margin:0">
+        <button class="danger" id="stopJob" hidden>Stop running job</button>
+        <button id="refresh">Refresh</button>
+        <button id="logout">Log out</button>
+      </div>
+    </header>
+    <div id="banner"></div>
+    <main>
+      <p class="reading" id="reading"></p>
+
+      <h2>Needs attention</h2>
+      <div class="attn" id="attention"></div>
+
+      <div class="grid" id="stats"></div>
+
+      <div class="split3" style="margin-bottom:18px">
+        <div>
+          <h2>Outcomes</h2>
+          <div class="panel" id="outcomes"></div>
+        </div>
+        <div>
+          <h2>Event types</h2>
+          <div class="panel" id="eventTypes"></div>
+        </div>
+        <div>
+          <h2>Event sources</h2>
+          <div class="panel" id="eventSources"></div>
+        </div>
+      </div>
+
+      <div class="split" style="margin-bottom:18px">
+        <div>
+          <h2>Media mount</h2>
+          <div class="panel" id="media"></div>
+        </div>
+        <div>
+          <h2>Sync scan</h2>
+          <div class="panel" id="sync"></div>
+        </div>
+      </div>
+
+      <h2>Actions</h2>
+      <div class="panel">
+        <div class="row">
+          <button class="primary" data-act="sync">Sync</button>
+          <button data-act="sync-full">Full sync</button>
+          <button data-act="outcomes">Recompute outcomes</button>
+          <button data-act="embed">Embeddings</button>
+          <button data-act="embed-meta">Embeddings (no audio)</button>
+          <button data-act="train">Train</button>
+          <button data-act="train-dry">Train dry-run</button>
+          <button data-act="train-promote">Train + promote if better</button>
+          <button class="danger" data-act="rollback">Rollback model</button>
+        </div>
+        <p class="hint" id="jobLine">Jobs run one at a time. The highlighted button is the next action implied by the counts. Use Stop if embeddings hang — the Audio embeds card only updates after a vector is written.</p>
+      </div>
+
+      <div class="split" style="margin-top:18px">
+        <div>
+          <h2>Models</h2>
+          <div class="panel" style="overflow:auto">
+            <table>
+              <thead><tr><th>Version</th><th>Status</th><th>NDCG@10</th><th></th></tr></thead>
+              <tbody id="models"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h2>Recent requests</h2>
+          <div class="panel" style="overflow:auto">
+            <table>
+              <thead><tr><th>When</th><th>Surface</th><th>Model</th><th>N</th></tr></thead>
+              <tbody id="requests"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:18px">
+        <h2>Scheduler</h2>
+        <div class="panel" id="sched"></div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let poll = null;
+    let refreshing = false;
+
+    const JOBS = {
+      sync: ["/admin/api/sync", { full: false }],
+      "sync-full": ["/admin/api/sync", { full: true }],
+      outcomes: ["/admin/api/outcomes", {}],
+      embed: ["/admin/api/embeddings", { audio: true }],
+      "embed-meta": ["/admin/api/embeddings", { audio: false }],
+      train: ["/admin/api/train", {}],
+      "train-dry": ["/admin/api/train", { dryRun: true }],
+      "train-promote": ["/admin/api/train", { promote: true }],
+    };
+
+    const ACTION_LABEL = {
+      sync: "Run Sync",
+      "sync-full": "Full sync",
+      outcomes: "Recompute outcomes",
+      embed: "Run Embeddings",
+      "embed-meta": "Embeddings (no audio)",
+      train: "Run Train",
+      "train-dry": "Train dry-run",
+    };
+
+    async function api(path, opts = {}) {
+      const headers = { ...(opts.headers || {}) };
+      if (opts.body && typeof opts.body !== "string") {
+        headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(opts.body);
+      }
+      const res = await fetch(path, { credentials: "same-origin", ...opts, headers });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = { detail: text }; }
+      if (!res.ok) {
+        const detail = data && data.detail ? data.detail : res.statusText;
+        const err = new Error(detail);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function showApp() {
+      $("gate").hidden = true;
+      $("app").hidden = false;
+      refresh();
+    }
+
+    function showGate(msg) {
+      $("app").hidden = true;
+      $("gate").hidden = false;
+      $("gateErr").textContent = msg || "";
+    }
+
+    function banner(text, kind) {
+      const el = $("banner");
+      el.className = "show " + (kind || "info");
+      el.textContent = text;
+    }
+
+    function fmt(ts) {
+      if (!ts) return "—";
+      return ts.replace("T", " ").replace("Z", " UTC");
+    }
+
+    function card(label, value, sub, tone) {
+      return `<div class="card${tone ? " tone-" + tone : ""}"><div class="n">${value ?? 0}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+    }
+
+    function kv(map) {
+      const keys = Object.keys(map || {});
+      if (!keys.length) return `<p class="empty">None yet.</p>`;
+      return keys.map((k) => `<div class="kv"><span>${k}</span><strong>${map[k]}</strong></div>`).join("");
+    }
+
+    function renderMedia(media) {
+      if (!media) return `<p class="empty">No media snapshot.</p>`;
+      const roots = (media.roots || []).map((root) => {
+        const names = (root.topLevel || []).join(", ") || "(empty)";
+        const peek = root.hung ? "timed out" : (root.exists ? (root.isDir ? "directory" : "not a directory") : "missing");
+        const files = root.files == null ? "file count skipped" : `${root.files} top-level entries`;
+        return `<div><strong>${esc(root.root)}</strong>` +
+          `<div class="hint">${peek} · ${files} · top: ${esc(names)}</div></div>`;
+      }).join("");
+      const prefixes = media.sourcePrefixes && Object.keys(media.sourcePrefixes).length
+        ? `<p class="hint" style="margin-top:10px">Jellyfin path prefixes</p>${kv(media.sourcePrefixes)}`
+        : "";
+      return roots +
+        `<div class="kv"><span>Mount</span><strong>${media.hung ? "timed out" : (media.empty ? "empty" : "has folders")}</strong></div>` +
+        `<div class="kv"><span>Tracks with a Jellyfin path</span><strong>${media.tracksWithSourcePath ?? 0}</strong></div>` +
+        `<div class="kv"><span>DB media_path set</span><strong>${media.tracksWithRecordedPath ?? 0}</strong></div>` +
+        prefixes;
+    }
+
+    function renderSync(rows) {
+      const all = rows || [];
+      const live = all.filter((s) => !s.test);
+      const hidden = all.length - live.length;
+      const shown = live.length ? live : all.slice(0, 3);
+      const body = shown.map((s) => {
+        const cursor = s.cursor
+          ? `${s.cursor.mode} / ${s.cursor.stage}${s.inProgress ? " · scanning at " + s.cursor.startIndex : ""}`
+          : "no cursor";
+        const state = s.inProgress ? `<span class="warn">scan in progress</span>` : `<span class="ok">idle</span>`;
+        return `<div><strong>${esc(s.server)}</strong> ${state}` +
+          `<div class="hint">${esc(cursor)}</div>` +
+          `<div class="hint">library ${fmt(s.libraryAt)} · users ${fmt(s.usersAt)} · playback ${fmt(s.playbackAt)}</div></div>`;
+      }).join("") || `<p class="hint">No sync state. Run Sync after setting a Jellyfin API token.</p>`;
+      const note = hidden ? `<p class="hint">${hidden} test-server sync rows hidden.</p>` : "";
+      return body + note;
+    }
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function cardTones(data) {
+      const L = data.library || {};
+      const B = data.behavior || {};
+      const E = data.embeddings || {};
+      const T = data.training || {};
+      const ready = (B.outcomes || {}).TRAINING_READY || 0;
+      return {
+        tracks: L.tracks ? "ok" : "action",
+        path: (data.media && data.media.empty) ? "action" : (L.tracks && !L.tracksWithPath ? "watch" : (L.tracksWithPath && E.audio < L.tracksWithPath ? "action" : "ok")),
+        events: B.events ? "ok" : "watch",
+        requests: B.requests ? "ok" : "watch",
+        ready: ready ? "ok" : (B.requests ? "watch" : ""),
+        audio: E.audio ? "ok" : (L.tracksWithPath ? "action" : "watch"),
+        metadata: E.metadata ? (E.metadata < L.tracks ? "watch" : "ok") : (L.tracks ? "action" : ""),
+        cf: E.collaborative ? "ok" : (B.events ? "watch" : ""),
+        taste: E.userTaste ? "ok" : (B.events ? "watch" : ""),
+        newEvents: T.newEvents >= T.minimumNewEvents ? "ok" : "",
+        tests: L.testServers >= 5 ? "watch" : "",
+      };
+    }
+
+    function chipLabel(severity) {
+      if (severity === "action") return "Do now";
+      if (severity === "watch") return "Watch";
+      if (severity === "running") return "Running";
+      return "OK";
+    }
+
+    function setActionsLocked(locked) {
+      document.querySelectorAll("[data-act], [data-run]").forEach((btn) => {
+        btn.disabled = locked;
+      });
+    }
+
+    function renderAttention(data) {
+      const items = data.attention || [];
+      const latest = data.latestJob;
+      const busy = Boolean(data.busy || (latest && latest.status === "running"));
+      const jobId = latest && latest.status === "running" ? latest.id : "";
+      $("attention").innerHTML = items.map((item) => {
+        const canRun = item.action && JOBS[item.action] && !busy;
+        const btn = canRun
+          ? `<button class="${item.severity === "action" ? "primary" : ""}" data-run="${esc(item.action)}">${esc(ACTION_LABEL[item.action] || item.action)}</button>`
+          : "";
+        const stop = item.code === "job_running" && jobId
+          ? `<button class="danger" data-stop="${esc(jobId)}">Stop</button>`
+          : "";
+        return `<article class="attn-item sev-${esc(item.severity)}">
+          <span class="chip ${esc(item.severity)}">${chipLabel(item.severity)}</span>
+          <div>
+            <h3>${esc(item.title)}</h3>
+            <p class="detail">${esc(item.detail)}</p>
+            <p class="next">Next: ${esc(item.next)}</p>
+          </div>
+          ${btn}${stop}
+        </article>`;
+      }).join("") || `<p class="empty">No derived attention yet. Refresh after a job.</p>`;
+      document.querySelectorAll("[data-run]").forEach((btn) => {
+        btn.onclick = () => runAction(btn.getAttribute("data-run"));
+      });
+      document.querySelectorAll("[data-stop]").forEach((btn) => {
+        btn.onclick = () => stopJob(btn.getAttribute("data-stop"));
+      });
+    }
+
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      const refreshBtn = $("refresh");
+      if (refreshBtn) refreshBtn.disabled = true;
+      let data;
+      try {
+        data = await api("/admin/api/status");
+      } catch (err) {
+        refreshing = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+        throw err;
+      }
+      refreshing = false;
+      if (refreshBtn) refreshBtn.disabled = false;
+      const h = data.health;
+      const L = data.library, B = data.behavior, E = data.embeddings, T = data.training;
+      const ready = (B.outcomes || {}).TRAINING_READY || 0;
+      const tones = cardTones(data);
+      $("healthLine").innerHTML =
+        `database <span class="${h.database === "ok" ? "ok" : "bad"}">${h.database}</span> · model <strong>${esc(h.modelVersion)}</strong> · λ=${h.hybridLambda}` +
+        (h.jellyfinConfigured ? "" : " · <span class='bad'>no Jellyfin token</span>") +
+        (T.hoursUntilTrainingReady != null && !ready
+          ? ` · <span class="warn">${T.hoursUntilTrainingReady}h to TRAINING_READY</span>`
+          : "");
+      $("reading").textContent = data.reading || "";
+      renderAttention(data);
+      const pathPct = L.pathCoveragePct != null ? L.pathCoveragePct + "%" : "—";
+      const metaPct = E.metadataCoveragePct != null ? E.metadataCoveragePct + "%" : "—";
+      const audioPct = E.audioCoveragePct != null ? E.audioCoveragePct + "%" : "—";
+      let audioSub = audioPct + " of paths";
+      if (data.latestJob && data.latestJob.name === "embeddings" && data.latestJob.status === "running") {
+        audioSub = jobProgressLine(data.latestJob) || "job running — this count updates only when a vector is written";
+      }
+      $("stats").innerHTML = [
+        card("Users", L.users),
+        card("Tracks", L.tracks, `${L.artists || 0} artists`, tones.tracks),
+        card("Recorded paths", L.tracksWithPath, pathPct + " of tracks", tones.path),
+        card("Events", B.events, (B.mobileEvents || 0) + " from player", tones.events),
+        card("Requests", B.requests, (B.impressions || 0) + " impressions", tones.requests),
+        card("Training-ready", ready, `${(B.outcomes || {}).OBSERVING || 0} obs · ${(B.outcomes || {}).MATURE || 0} mature`, tones.ready),
+        card("New events", `${T.newEvents} / ${T.minimumNewEvents}`, T.lastStatus ? "last " + T.lastStatus : "no train yet", tones.newEvents),
+        card("Audio embeds", E.audio, audioSub, tones.audio),
+        card("Metadata embeds", E.metadata, metaPct + " of tracks", tones.metadata),
+        card("CF embeds", E.collaborative, "", tones.cf),
+        card("User taste", E.userTaste, "", tones.taste),
+        card("Test servers", L.testServers, `${L.servers || 0} server rows total`, tones.tests),
+      ].join("");
+      $("outcomes").innerHTML = kv(B.outcomes);
+      $("eventTypes").innerHTML = kv(B.eventTypes);
+      $("eventSources").innerHTML = kv(B.eventSources);
+      $("models").innerHTML = (data.models || []).map((m) =>
+        `<tr><td>${esc(m.version)}</td><td>${esc(m.status)}</td><td>${m.ndcg == null ? "—" : Number(m.ndcg).toFixed(3)}</td>` +
+        `<td>${m.status === "ACTIVE" ? "" : `<button data-promote="${esc(m.version)}">Promote</button>`}</td></tr>`
+      ).join("") || "<tr><td colspan=4 class=hint>No trained bundles yet. Baseline is active.</td></tr>";
+      $("requests").innerHTML = (data.recentRequests || []).map((r) =>
+        `<tr><td>${fmt(r.requestedAt)}</td><td>${esc(r.type)}</td><td>${esc(r.modelVersion)}</td><td>${r.impressions}</td></tr>`
+      ).join("") || "<tr><td colspan=4 class=hint>No recommendation requests yet.</td></tr>";
+      $("media").innerHTML = renderMedia(data.media);
+      $("sync").innerHTML = renderSync(data.sync);
+      $("sched").innerHTML = (data.scheduler || []).map((j) =>
+        `<div>${esc(j.id)} <span class=hint>next ${fmt(j.nextRun)}</span></div>`
+      ).join("") || "<p class=hint>Scheduler not attached.</p>";
+      const busy = Boolean(data.busy || (data.latestJob && data.latestJob.status === "running"));
+      document.querySelectorAll("[data-act]").forEach((btn) => {
+        btn.classList.toggle("focus-act", !busy && Boolean(data.primaryAction) && btn.getAttribute("data-act") === data.primaryAction);
+      });
+      setActionsLocked(busy);
+      if (data.latestJob) renderJob(data.latestJob);
+      else setStopVisible(null);
+      document.querySelectorAll("[data-promote]").forEach((btn) => {
+        btn.onclick = () => actPromote(btn.getAttribute("data-promote"));
+      });
+    }
+
+    function elapsedSince(ts) {
+      if (!ts) return "";
+      const start = Date.parse(ts);
+      if (!Number.isFinite(start)) return "";
+      const seconds = Math.max(0, Math.round((Date.now() - start) / 1000));
+      if (seconds < 60) return seconds + "s";
+      return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+    }
+
+    function jobProgressLine(job) {
+      const p = (job && job.progress) || {};
+      const parts = [];
+      if (p.message) parts.push(p.message);
+      else if (p.phase) parts.push(p.phase);
+      if (p.done != null && p.total != null && String(p.message || "").indexOf(p.done + "/" + p.total) < 0) {
+        parts.push(p.done + "/" + p.total);
+      }
+      if (p.scanned != null) parts.push("looked at " + p.scanned);
+      if (p.skipped) parts.push(p.skipped + " already embedded");
+      if (p.upserted) parts.push(p.upserted + " written");
+      if (p.unavailable) parts.push(p.unavailable + " missing files");
+      if (p.failed) parts.push(p.failed + " failed");
+      return parts.join(" · ");
+    }
+
+    function summarizeResult(result) {
+      if (!result || typeof result !== "object") return "";
+      const keys = [
+        "audio_upserted", "audio_skipped", "audio_unavailable", "audio_failed",
+        "metadata_upserted", "updated", "added", "skipped", "message",
+      ];
+      const parts = [];
+      keys.forEach((key) => {
+        if (result[key] != null && result[key] !== "") parts.push(key.replace(/_/g, " ") + " " + result[key]);
+      });
+      if (Array.isArray(result.errors) && result.errors.length) parts.push(result.errors[0]);
+      return parts.join(" · ") || JSON.stringify(result).slice(0, 200);
+    }
+
+    function setStopVisible(job) {
+      const btn = $("stopJob");
+      if (!btn) return;
+      const running = Boolean(job && job.status === "running");
+      btn.hidden = !running;
+      btn.disabled = !running;
+      btn.onclick = running ? () => stopJob(job.id) : null;
+    }
+
+    function renderJob(job) {
+      if (!job) return;
+      setStopVisible(job);
+      const bits = [job.name + ": " + job.status];
+      const ran = elapsedSince(job.started_at);
+      if (ran) bits.push(ran);
+      const progress = jobProgressLine(job);
+      if (progress) bits.push(progress);
+      if (job.error) bits.push(job.error);
+      else if (job.result && job.status !== "running") bits.push(summarizeResult(job.result));
+      const text = bits.join(" — ").slice(0, 400);
+      banner(text, job.status === "error" ? "err" : "info");
+      const line = $("jobLine");
+      if (line) {
+        line.textContent = job.status === "running"
+          ? text
+          : "Jobs run one at a time. The highlighted button is the next action implied by the counts. Use Stop if embeddings hang — the Audio embeds card only updates after a vector is written.";
+      }
+      if (job.status === "running") {
+        if (!poll) poll = setInterval(async () => {
+          try {
+            const latest = await api("/admin/api/jobs/" + job.id);
+            renderJob(latest);
+            if (latest.status !== "running") {
+              clearInterval(poll); poll = null;
+              refresh().catch(() => {});
+            }
+          } catch { clearInterval(poll); poll = null; }
+        }, 1000);
+      }
+    }
+
+    async function stopJob(id) {
+      if (!id) return;
+      const btn = $("stopJob");
+      if (btn) btn.disabled = true;
+      try {
+        const job = await api("/admin/api/jobs/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
+        renderJob(job);
+        await refresh().catch(() => {});
+      } catch (err) {
+        banner(err.message, "err");
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function startJob(path, body) {
+      setActionsLocked(true);
+      try {
+        const job = await api(path, { method: "POST", body: body || {} });
+        renderJob(job);
+        await refresh().catch(() => {});
+      } catch (err) {
+        setActionsLocked(false);
+        throw err;
+      }
+    }
+
+    function runAction(name) {
+      const spec = JOBS[name];
+      if (!spec) return;
+      startJob(spec[0], spec[1]).catch((err) => banner(err.message, "err"));
+    }
+
+    async function actPromote(version) {
+      if (!confirm("Promote " + version + "?")) return;
+      const result = await api("/admin/api/promote", { method: "POST", body: { version } });
+      banner(result.promoted ? "Promoted " + version : "Rejected: " + result.reason, result.promoted ? "info" : "err");
+      refresh();
+    }
+
+    $("enter").onclick = async () => {
+      $("gateErr").textContent = "";
+      try {
+        await api("/admin/api/login", { method: "POST", body: { token: $("token").value } });
+        showApp();
+      } catch (err) {
+        $("gateErr").textContent = err.message || "Login failed";
+      }
+    };
+    $("token").addEventListener("keydown", (e) => { if (e.key === "Enter") $("enter").click(); });
+    $("logout").onclick = async () => { await api("/admin/api/logout", { method: "POST" }); showGate(""); };
+    $("refresh").onclick = () => refresh().catch((err) => { if (err.status === 403) showGate(err.message); });
+
+    document.querySelector("[data-act=sync]").onclick = () => runAction("sync");
+    document.querySelector("[data-act=sync-full]").onclick = () => runAction("sync-full");
+    document.querySelector("[data-act=outcomes]").onclick = () => runAction("outcomes");
+    document.querySelector("[data-act=embed]").onclick = () => runAction("embed");
+    document.querySelector("[data-act=embed-meta]").onclick = () => runAction("embed-meta");
+    document.querySelector("[data-act=train]").onclick = () => runAction("train");
+    document.querySelector("[data-act=train-dry]").onclick = () => runAction("train-dry");
+    document.querySelector("[data-act=train-promote]").onclick = () => {
+      if (confirm("Train and promote if NDCG@10 improves?")) runAction("train-promote");
+    };
+    document.querySelector("[data-act=rollback]").onclick = async () => {
+      if (!confirm("Roll back to the previous bundle?")) return;
+      const result = await api("/admin/api/rollback", { method: "POST" });
+      banner(result.promoted ? "Rolled back to " + result.version : result.reason, result.promoted ? "info" : "err");
+      refresh();
+    };
+
+    (async () => {
+      const cfg = await api("/admin/api/configured");
+      if (!cfg.configured) {
+        $("gateHint").textContent = "Set JELLYFY_ADMIN__TOKEN in the API environment, then reload.";
+        $("enter").disabled = true;
+        return;
+      }
+      try {
+        await api("/admin/api/status");
+        showApp();
+      } catch {
+        showGate("");
+      }
+    })();
+  </script>
+</body>
+</html>
