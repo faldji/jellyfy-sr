@@ -59,7 +59,7 @@ def test_inactivity_opens_new_session() -> None:
     )
     same = resolve_session(
         repo, user, client_session_id=None, occurred_at=t0 + timedelta(minutes=10),
-        event_type=ListeningEventType.PLAY_PROGRESS, inactivity_minutes=30,
+        event_type=ListeningEventType.PAUSE, inactivity_minutes=30,
     )
     later = resolve_session(
         repo, user, client_session_id=None, occurred_at=t0 + timedelta(minutes=41),

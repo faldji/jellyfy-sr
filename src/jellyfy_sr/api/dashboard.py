@@ -117,6 +117,71 @@ def build_snapshot(session: Session, settings: Settings, *, scheduler=None, cach
     return _with_live_job(snapshot)
 
 
+def _enum_value(value: object) -> str:
+    raw = getattr(value, "value", value)
+    return str(raw)
+
+
+def _short_id(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    return text[:8]
+
+
+def _recent_listens(session: Session) -> list[dict[str, Any]]:
+    rows = session.execute(
+        select(RecommendationOutcome, RecommendationImpression, RecommendationRequest, Track)
+        .join(RecommendationImpression, RecommendationImpression.id == RecommendationOutcome.impression_id)
+        .join(RecommendationRequest, RecommendationRequest.id == RecommendationImpression.recommendation_request_id)
+        .join(Track, Track.id == RecommendationImpression.track_id)
+        .order_by(
+            RecommendationOutcome.played.desc(),
+            RecommendationOutcome.updated_at.desc(),
+        )
+        .limit(12)
+    ).all()
+    listens: list[dict[str, Any]] = []
+    for outcome, _impression, request, track in rows:
+        listens.append(
+            {
+                "track": track.title,
+                "type": request.recommendation_type,
+                "requestId": _short_id(request.id),
+                "status": outcome.outcome_status,
+                "played": bool(outcome.played),
+                "skipped": bool(outcome.skipped),
+                "completed": bool(outcome.completed),
+                "playSeconds": round(float(outcome.play_seconds or 0), 1),
+                "updatedAt": _iso(outcome.updated_at),
+            }
+        )
+    return listens
+
+
+def _recent_events(session: Session) -> list[dict[str, Any]]:
+    rows = session.execute(
+        select(ListeningEvent, Track.title)
+        .join(Track, Track.id == ListeningEvent.track_id)
+        .order_by(ListeningEvent.occurred_at.desc())
+        .limit(16)
+    ).all()
+    events: list[dict[str, Any]] = []
+    for event, title in rows:
+        events.append(
+            {
+                "at": _iso(event.occurred_at),
+                "type": _enum_value(event.event_type),
+                "track": title,
+                "positionMs": event.position_ms,
+                "durationMs": event.duration_ms,
+                "source": event.source,
+                "requestId": _short_id(event.recommendation_request_id),
+            }
+        )
+    return events
+
+
 def _build_snapshot(session: Session, settings: Settings, *, scheduler=None) -> dict[str, Any]:
     scorer = get_scorer(settings)
     outcomes = {
@@ -287,6 +352,8 @@ def _build_snapshot(session: Session, settings: Settings, *, scheduler=None) -> 
         "sync": sync_rows,
         "models": models,
         "recentRequests": recent,
+        "recentListens": _recent_listens(session),
+        "recentEvents": _recent_events(session),
         "scheduler": jobs,
         "latestJob": JOBS.latest(),
         "busy": JOBS.busy(),

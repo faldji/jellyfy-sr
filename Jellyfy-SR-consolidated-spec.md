@@ -443,7 +443,6 @@ The 30-minute threshold is configurable.
 ```sql
 CREATE TYPE behavior.listening_event_type AS ENUM (
     'PLAY_START',
-    'PLAY_PROGRESS',
     'PLAY_COMPLETE',
     'SKIP',
     'PAUSE',
@@ -847,12 +846,12 @@ Favorites are strong positive evidence but must not force recommendation.
 - `eventId` must be unique per `source`. Retries with the same pair must not create a second row.
 - `occurredAt` is the event timestamp; server receive time may also be stored in metadata.
 - Resolve client library IDs to local canonical UUIDs before insert.
-- `positionMs` and `durationMs` are optional top-level fields stored as `listening_events.position_ms` and `duration_ms`. They are required when `eventType` is `SKIP`, and should be sent for `PLAY_PROGRESS` and `PLAY_COMPLETE`. Do not bury skip timing only inside `context`.
+- `positionMs` and `durationMs` are optional top-level fields stored as `listening_events.position_ms` and `duration_ms`. They are required when `eventType` is `SKIP`, and should be sent for `PLAY_COMPLETE`. Do not bury skip timing only inside `context`.
 - Authenticate the caller as specified in §10.5. The body `userId` is not authorization. If it is present and does not match the authenticated Jellyfin user, reject with `403`.
 
 ### Event types
 
-`PLAY_START`, `PLAY_PROGRESS`, `PLAY_COMPLETE`, `SKIP`, `PAUSE`, `RESUME`, `REPLAY`, `FAVORITE`, `UNFAVORITE`.
+`PLAY_START`, `PLAY_COMPLETE`, `SKIP`, `PAUSE`, `RESUME`, `REPLAY`, `FAVORITE`, `UNFAVORITE`.
 
 ### Playback progress
 

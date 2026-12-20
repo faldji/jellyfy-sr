@@ -129,7 +129,7 @@ def _apply_projection(
     if event_type in {ListeningEventType.PLAY_START, ListeningEventType.REPLAY}:
         behavior.increment_play(user.id, track.id, occurred_at=occurred_at, play_ms=position_ms or 0)
         return
-    if event_type in {ListeningEventType.PLAY_PROGRESS, ListeningEventType.PLAY_COMPLETE, ListeningEventType.SKIP}:
+    if event_type in {ListeningEventType.PLAY_COMPLETE, ListeningEventType.SKIP}:
         existing = behavior.get_user_track_state(user.id, track.id)
         extra = position_ms or 0
         behavior.upsert_user_track_state(
@@ -163,7 +163,6 @@ def _touch_impression(
         return
     if event_type in {
         ListeningEventType.PLAY_START,
-        ListeningEventType.PLAY_PROGRESS,
         ListeningEventType.PLAY_COMPLETE,
         ListeningEventType.SKIP,
         ListeningEventType.REPLAY,

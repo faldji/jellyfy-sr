@@ -79,6 +79,66 @@ def _counts_for_request(
     return at <= session_end
 
 
+# A process restart mints a new client session and can omit the request id.
+# These events still belong to the listen that is already open for this impression.
+_CONTINUATION_TYPES = {
+    ListeningEventType.PAUSE,
+    ListeningEventType.RESUME,
+    ListeningEventType.PLAY_COMPLETE,
+    ListeningEventType.SKIP,
+    ListeningEventType.FAVORITE,
+    ListeningEventType.UNFAVORITE,
+}
+_TERMINAL_TYPES = {ListeningEventType.SKIP, ListeningEventType.PLAY_COMPLETE}
+
+
+def _continues_open_listen(
+    event: object,
+    request: RecommendationRequest,
+    open_events: list,
+    inactivity_minutes: int,
+) -> bool:
+    """Count an unlinked follow-up while the recommendation's listen is still open.
+
+    A later play of the same track, or anything after skip/complete, does not count.
+    PLAY_START stays out: a new visit must name the request or share the session.
+    """
+    if _metadata(event).get("origin") == "jellyfin-user-data":
+        return False
+    if not open_events:
+        return False
+    linked = getattr(event, "recommendation_request_id", None)
+    if linked not in {None, request.id}:
+        return False
+    if getattr(event, "event_type", None) not in _CONTINUATION_TYPES:
+        return False
+    at = _aware(event.occurred_at)
+    if at < _aware(request.requested_at):
+        return False
+    prior = [item for item in open_events if _aware(item.occurred_at) <= at]
+    if not prior:
+        return False
+    if any(item.event_type in _TERMINAL_TYPES and _aware(item.occurred_at) < at for item in prior):
+        return False
+    last_at = max(_aware(item.occurred_at) for item in prior)
+    return at - last_at <= timedelta(minutes=max(1, inactivity_minutes))
+
+
+def _relevant_events(
+    events: list,
+    request: RecommendationRequest,
+    session_row: ListeningSession | None,
+    inactivity_minutes: int,
+) -> list:
+    relevant: list = []
+    for event in sorted(events, key=lambda item: _aware(item.occurred_at)):
+        if _counts_for_request(event, request, session_row, inactivity_minutes) or _continues_open_listen(
+            event, request, relevant, inactivity_minutes
+        ):
+            relevant.append(event)
+    return relevant
+
+
 def derive_outcome(
     *,
     request: RecommendationRequest,
@@ -93,11 +153,7 @@ def derive_outcome(
 ) -> OutcomeSnapshot:
     now = _aware(now)
     shown_at = _aware(impression.shown_at)
-    relevant = [
-        event
-        for event in events
-        if _counts_for_request(event, request, session_row, inactivity_minutes)
-    ]
+    relevant = _relevant_events(events, request, session_row, inactivity_minutes)
     played = False
     skipped = False
     skip_ratio: float | None = None
@@ -123,7 +179,6 @@ def derive_outcome(
             duration = max(duration, event.duration_ms)
         if event.event_type in {
             ListeningEventType.PLAY_START,
-            ListeningEventType.PLAY_PROGRESS,
             ListeningEventType.PLAY_COMPLETE,
             ListeningEventType.SKIP,
             ListeningEventType.REPLAY,

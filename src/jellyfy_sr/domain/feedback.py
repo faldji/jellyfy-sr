@@ -7,7 +7,6 @@ from enum import StrEnum
 
 class ListeningEventType(StrEnum):
     PLAY_START = "PLAY_START"
-    PLAY_PROGRESS = "PLAY_PROGRESS"
     PLAY_COMPLETE = "PLAY_COMPLETE"
     SKIP = "SKIP"
     PAUSE = "PAUSE"

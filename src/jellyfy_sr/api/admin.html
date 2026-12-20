@@ -203,6 +203,30 @@
         <p class="hint" id="jobLine">Jobs run one at a time. The highlighted button is the next action implied by the counts. Use Stop if embeddings hang — the Audio embeds card only updates after a vector is written.</p>
       </div>
 
+      <div style="margin-top:18px">
+        <h2>Recent listens</h2>
+        <div class="panel" style="overflow:auto">
+          <table>
+            <thead>
+              <tr><th>Track</th><th>Surface</th><th>Request</th><th>Status</th><th>Listen</th></tr>
+            </thead>
+            <tbody id="listens"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="margin-top:18px">
+        <h2>Recent events</h2>
+        <div class="panel" style="overflow:auto">
+          <table>
+            <thead>
+              <tr><th>When</th><th>Type</th><th>Track</th><th>Position</th><th>From</th><th>Request</th></tr>
+            </thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="split" style="margin-top:18px">
         <div>
           <h2>Models</h2>
@@ -297,6 +321,13 @@
     function fmt(ts) {
       if (!ts) return "—";
       return ts.replace("T", " ").replace("Z", " UTC");
+    }
+
+    function positionLabel(row) {
+      if (row.positionMs == null) return "—";
+      const at = Math.round(row.positionMs / 1000) + "s";
+      if (row.durationMs == null) return at;
+      return at + " / " + Math.round(row.durationMs / 1000) + "s";
     }
 
     function card(label, value, sub, tone) {
@@ -475,6 +506,21 @@
       $("requests").innerHTML = (data.recentRequests || []).map((r) =>
         `<tr><td>${fmt(r.requestedAt)}</td><td>${esc(r.type)}</td><td>${esc(r.modelVersion)}</td><td>${r.impressions}</td></tr>`
       ).join("") || "<tr><td colspan=4 class=hint>No recommendation requests yet.</td></tr>";
+      $("listens").innerHTML = (data.recentListens || []).map((row) => {
+        const bits = [];
+        if (row.played) bits.push("played");
+        if (row.skipped) bits.push("skipped");
+        if (row.completed) bits.push("completed");
+        if (!bits.length) bits.push("not played");
+        if (row.playSeconds) bits.push(Math.round(row.playSeconds) + "s");
+        return `<tr><td>${esc(row.track)}</td><td>${esc(row.type)}</td><td>${row.requestId ? esc(row.requestId) : "—"}</td><td>${esc(row.status)}</td>` +
+          `<td>${esc(bits.join(" · "))}</td></tr>`;
+      }).join("") || "<tr><td colspan=5 class=hint>No recommendation listens yet.</td></tr>";
+      $("events").innerHTML = (data.recentEvents || []).map((row) =>
+        `<tr><td>${fmt(row.at)}</td><td>${esc(row.type)}</td><td>${esc(row.track)}</td>` +
+        `<td>${esc(positionLabel(row))}</td><td>${esc(row.source)}</td>` +
+        `<td>${row.requestId ? esc(row.requestId) : "—"}</td></tr>`
+      ).join("") || "<tr><td colspan=6 class=hint>No listening events yet.</td></tr>";
       $("media").innerHTML = renderMedia(data.media);
       $("sync").innerHTML = renderSync(data.sync);
       $("sched").innerHTML = (data.scheduler || []).map((j) =>

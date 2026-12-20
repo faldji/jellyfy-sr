@@ -20,7 +20,6 @@ from jellyfy_sr.db.behavior import BehaviorRepository
 from jellyfy_sr.db.models import ListeningEvent, RecommendationRequest, Track, User
 from jellyfy_sr.db.repositories import LibraryRepository, utcnow
 from jellyfy_sr.domain.candidate import RecommendationContext
-from jellyfy_sr.domain.feedback import ListeningEventType
 from jellyfy_sr.domain.recommendation import (
     BASELINE_MODEL_VERSION,
     CANDIDATE_SCHEMA_VERSION,
@@ -91,7 +90,7 @@ class RecommendService:
                 user,
                 client_session_id=client_session_id,
                 occurred_at=now,
-                event_type=ListeningEventType.PLAY_PROGRESS,
+                touch=True,
                 inactivity_minutes=self.settings.session.inactivity_minutes,
             )
         context = RecommendationContext(

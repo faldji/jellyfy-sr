@@ -146,6 +146,113 @@ def test_unlinked_play_inside_the_session_counts() -> None:
     assert snap.play_seconds == 45.0
 
 
+def _follow(at, event_type, *, request_id=None, session_id=None, position_ms=0, duration_ms=180000, origin=None):
+    return SimpleNamespace(
+        recommendation_request_id=request_id,
+        occurred_at=at,
+        event_type=event_type,
+        position_ms=position_ms,
+        duration_ms=duration_ms,
+        session_id=session_id,
+        extra_metadata={"origin": origin} if origin else {},
+    )
+
+
+def test_skip_in_a_new_session_continues_the_open_listen() -> None:
+    t0 = datetime(2026, 8, 14, tzinfo=timezone.utc)
+    request = _request(t0, session_id=uuid4())
+    events = [
+        _follow(
+            t0 + timedelta(seconds=20),
+            ListeningEventType.PLAY_START,
+            request_id=request.id,
+            session_id=uuid4(),
+        ),
+        _follow(
+            t0 + timedelta(minutes=3),
+            ListeningEventType.SKIP,
+            session_id=uuid4(),
+            position_ms=120_000,
+        ),
+    ]
+    snap = derive_outcome(
+        request=request,
+        impression=_impression(t0),
+        events=events,
+        session_row=None,
+        now=t0 + timedelta(hours=2),
+        inactivity_minutes=30,
+        later_replay_days=7,
+        favorite_window_days=30,
+        training_ready_hours=24,
+    )
+    assert snap.played is True
+    assert snap.skipped is True
+    assert snap.play_seconds == 120.0
+    assert snap.skip_ratio == 120_000 / 180_000
+
+
+def test_later_skip_does_not_reopen_a_completed_listen() -> None:
+    t0 = datetime(2026, 8, 14, tzinfo=timezone.utc)
+    request = _request(t0, session_id=uuid4())
+    snap = derive_outcome(
+        request=request,
+        impression=_impression(t0),
+        events=[
+            _follow(
+                t0 + timedelta(minutes=4),
+                ListeningEventType.PLAY_COMPLETE,
+                request_id=request.id,
+                session_id=uuid4(),
+                position_ms=177_000,
+                duration_ms=177_000,
+            ),
+            _follow(
+                t0 + timedelta(minutes=8),
+                ListeningEventType.SKIP,
+                session_id=uuid4(),
+                position_ms=120_000,
+                duration_ms=177_000,
+            ),
+        ],
+        session_row=None,
+        now=t0 + timedelta(hours=2),
+        inactivity_minutes=30,
+        later_replay_days=7,
+        favorite_window_days=30,
+        training_ready_hours=24,
+    )
+    assert snap.completed is True
+    assert snap.skipped is False
+    assert snap.play_seconds == 177.0
+
+
+def test_fresh_play_after_restart_does_not_continue() -> None:
+    t0 = datetime(2026, 8, 14, tzinfo=timezone.utc)
+    request = _request(t0, session_id=uuid4())
+    snap = derive_outcome(
+        request=request,
+        impression=_impression(t0),
+        events=[
+            _follow(t0 + timedelta(seconds=10), ListeningEventType.PLAY_START, request_id=request.id, session_id=uuid4()),
+            _follow(
+                t0 + timedelta(minutes=10),
+                ListeningEventType.PLAY_START,
+                session_id=uuid4(),
+                position_ms=0,
+            ),
+        ],
+        session_row=None,
+        now=t0 + timedelta(hours=2),
+        inactivity_minutes=30,
+        later_replay_days=7,
+        favorite_window_days=30,
+        training_ready_hours=24,
+    )
+    assert snap.play_seconds == 0.0
+    assert snap.replayed_same_session is False
+
+
 def test_linked_play_counts_after_the_session_closes() -> None:
     t0 = datetime(2026, 8, 14, tzinfo=timezone.utc)
     request = _request(t0)

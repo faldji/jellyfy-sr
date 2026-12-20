@@ -70,8 +70,8 @@ def test_full_sync_rebuilds_projection(session: Session) -> None:
     assert state.is_favorite is True
     assert state.play_count == 4
     events = session.scalars(select(ListeningEvent).where(ListeningEvent.track_id == track.id)).all()
-    assert any(event.event_type is ListeningEventType.FAVORITE for event in events)
-    assert all(event.event_type is not ListeningEventType.PLAY_PROGRESS for event in events)
+    assert events
+    assert all(event.event_type is ListeningEventType.FAVORITE for event in events)
     assert report.tracks_upserted == 1
 
 
