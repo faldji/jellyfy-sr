@@ -12,6 +12,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from jellyfy_sr import __version__
 from jellyfy_sr.api.deps import get_db
 from jellyfy_sr.config import get_settings
 from jellyfy_sr.db.models import User
@@ -65,7 +66,33 @@ def _store_cache(token: str, user_id: str) -> None:
         _cache[token] = (time.monotonic() + _CACHE_TTL_SECONDS, user_id)
 
 
-def resolve_jellyfin_user_id(token: str, *, base_url: str, timeout: float = 5.0) -> str:
+def jellyfin_auth_headers(token: str, authorization: str | None = None) -> dict[str, str]:
+    """Headers Jellyfin still accepts.
+
+    Jellyfin 12 dropped X-Emby-Token. Sync already sends MediaBrowser, so a
+    working API key was not proof that Users/Me would accept the same token.
+    """
+    if authorization and _TOKEN_RE.search(authorization):
+        media_browser = authorization
+    else:
+        media_browser = (
+            f'MediaBrowser Client="Jellyfy SR", Device="jellyfy-sr", '
+            f'DeviceId="jellyfy-sr", Version="{__version__}", Token="{token}"'
+        )
+    return {
+        "Accept": "application/json",
+        "Authorization": media_browser,
+        "X-Emby-Token": token,
+    }
+
+
+def resolve_jellyfin_user_id(
+    token: str,
+    *,
+    base_url: str,
+    authorization: str | None = None,
+    timeout: float = 5.0,
+) -> str:
     cached = _cached_user_id(token)
     if cached is not None:
         return cached
@@ -73,7 +100,7 @@ def resolve_jellyfin_user_id(token: str, *, base_url: str, timeout: float = 5.0)
     try:
         response = httpx.get(
             url,
-            headers={"X-Emby-Token": token, "Accept": "application/json"},
+            headers=jellyfin_auth_headers(token, authorization),
             timeout=timeout,
         )
     except httpx.HTTPError as exc:
@@ -98,7 +125,11 @@ def get_current_user(
     if not token:
         raise HTTPException(status_code=401, detail="missing jellyfin access token")
     settings = get_settings()
-    jellyfin_user_id = resolve_jellyfin_user_id(token, base_url=settings.jellyfin.base_url)
+    jellyfin_user_id = resolve_jellyfin_user_id(
+        token,
+        base_url=settings.jellyfin.base_url,
+        authorization=authorization,
+    )
     user = session.scalar(
         select(User).where(
             User.jellyfin_user_id == jellyfin_user_id,

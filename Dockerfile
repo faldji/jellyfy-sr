@@ -20,6 +20,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY config ./config
+COPY config ./config.default
 COPY alembic.ini ./
 COPY docker/entrypoint.py ./docker/entrypoint.py
 
