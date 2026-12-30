@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 
 from jellyfy_sr.candidates.catalog import CatalogSnapshot, cosine
 from jellyfy_sr.domain.candidate import AUDIO_SIMILARITY, Candidate, RecommendationContext, attach_ranks, scored
+from jellyfy_sr.domain.recommendation import RecommendationType
 from jellyfy_sr.embeddings.vector import weighted_mean
+from jellyfy_sr.candidates.album_similarity import centered_similarities
 
 
 class AudioSimilarityGenerator:
@@ -19,6 +21,17 @@ class AudioSimilarityGenerator:
     ) -> list[Candidate]:
         if not catalog.audio_embeddings:
             return []
+        if context.surface is RecommendationType.ALBUM_RADIO and context.seed_album_id:
+            # The current track is deliberately not a seed, so extensions don't drift.
+            similarity = centered_similarities(context.seed_album_id, catalog)
+            if similarity:
+                candidates = [
+                    scored(track_id, AUDIO_SIMILARITY, score)
+                    for track_id, score in similarity.items()
+                    if score > 0 and track_id != context.current_track_id
+                ]
+                candidates.sort(key=lambda item: item.source_scores[AUDIO_SIMILARITY], reverse=True)
+                return attach_ranks(candidates, AUDIO_SIMILARITY)[:limit]
         explicit = [
             track_id
             for track_id in (context.seed_track_id, context.current_track_id)

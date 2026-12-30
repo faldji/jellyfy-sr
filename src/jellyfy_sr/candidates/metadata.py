@@ -6,6 +6,7 @@ import uuid
 
 from jellyfy_sr.candidates.catalog import CatalogSnapshot, jaccard, tokenize
 from jellyfy_sr.domain.candidate import METADATA, Candidate, RecommendationContext, attach_ranks, scored
+from jellyfy_sr.domain.recommendation import RecommendationType
 
 SIGNAL_FEATURES = (
     "genreSimilarity",
@@ -113,7 +114,7 @@ def _seed_tracks(context: RecommendationContext, catalog: CatalogSnapshot) -> li
     seeds: list[uuid.UUID] = []
     if context.seed_track_id:
         seeds.append(context.seed_track_id)
-    if context.current_track_id:
+    if context.current_track_id and context.surface is not RecommendationType.ALBUM_RADIO:
         seeds.append(context.current_track_id)
     if context.seed_album_id:
         seeds.extend(track.id for track in catalog.tracks_for_album(context.seed_album_id)[:8])

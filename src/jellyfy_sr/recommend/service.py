@@ -41,6 +41,7 @@ from jellyfy_sr.domain.recommendation import (
 from jellyfy_sr.features.builder import FeatureBuilder
 from jellyfy_sr.models.baseline import baseline_score
 from jellyfy_sr.models.hybrid import get_scorer, hybrid_score
+from jellyfy_sr.policy.album_radio import apply_album_radio
 from jellyfy_sr.policy.coldstart import apply_cold_start
 from jellyfy_sr.policy.diversity import ScoredCandidate, apply_diversity
 from jellyfy_sr.policy.exploration import apply_exploration
@@ -142,6 +143,8 @@ class RecommendService:
         apply_cold_start(scored)
         if surface is not RecommendationType.SEARCH:
             self._apply_fatigue(scored, user.id, now)
+        if surface is RecommendationType.ALBUM_RADIO and context.seed_album_id:
+            scored = apply_album_radio(scored, context.seed_album_id, catalog)
         scored.sort(key=lambda item: item.relevance, reverse=True)
         diversified = apply_diversity(scored, catalog)
         rate = self.settings.recommendation.exploration_rate.get(surface.value, 0.10)

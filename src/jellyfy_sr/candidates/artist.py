@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import uuid
 
+from jellyfy_sr.candidates.album_similarity import seed_artist_ids
 from jellyfy_sr.candidates.catalog import CatalogSnapshot, jaccard, tokenize
 from jellyfy_sr.domain.candidate import ARTIST_SIMILARITY, Candidate, RecommendationContext, attach_ranks, scored
+from jellyfy_sr.domain.recommendation import RecommendationType
 
 
 class ArtistSimilarityGenerator:
@@ -51,6 +53,10 @@ class ArtistSimilarityGenerator:
 
 
 def _seed_artists(context: RecommendationContext, catalog: CatalogSnapshot) -> list[uuid.UUID]:
+    if context.surface is RecommendationType.ALBUM_RADIO and context.seed_album_id:
+        album_artists = seed_artist_ids(context.seed_album_id, catalog)
+        if album_artists:
+            return album_artists
     seeds: list[uuid.UUID] = []
     if context.seed_artist_id:
         seeds.append(context.seed_artist_id)
