@@ -50,6 +50,30 @@ class FeatureBuilder:
         self._taste_at: dict[tuple[datetime, bool], tuple[float, ...] | None] = {}
         self._artist_tracks: dict | None = None
         self._album_tracks: dict | None = None
+        self._events_by_track: dict[datetime, dict[UUID, list[ListeningEvent]]] = {}
+        self._plays: dict[tuple[datetime, str, UUID], int] = {}
+        self._session_stats: dict[tuple[datetime, UUID, UUID], dict[str, float | bool]] = {}
+
+    def _track_events(
+        self, track_id, as_of: datetime, events: list[ListeningEvent]
+    ) -> list[ListeningEvent]:
+        index = self._events_by_track.get(as_of)
+        if index is None:
+            index = self._events_by_track[as_of] = {}
+            for event in events:
+                index.setdefault(event.track_id, []).append(event)
+        return index.get(track_id, [])
+
+    def _total_plays(self, kind: str, group_id, tracks: list, as_of: datetime) -> int:
+        """Every listener's plays of an artist or album."""
+        key = (as_of, kind, group_id)
+        if key not in self._plays:
+            self._plays[key] = sum(
+                self._history(state, as_of)[0]
+                for track in tracks
+                for state in self._states_for_track(track.id).values()
+            )
+        return self._plays[key]
 
     def _tracks_for_artist(self, artist_id) -> list:
         if self._artist_tracks is None:
@@ -164,9 +188,7 @@ class FeatureBuilder:
                 users.add(user_id)
             if state.is_favorite:
                 favorites += 1
-        for event in events:
-            if event.track_id != track_id:
-                continue
+        for event in self._track_events(track_id, as_of, events):
             age = as_of - _aware(event.occurred_at)
             if event.event_type in {ListeningEventType.PLAY_START, ListeningEventType.PLAY_COMPLETE, ListeningEventType.REPLAY}:
                 if age <= timedelta(days=7):
@@ -178,13 +200,13 @@ class FeatureBuilder:
         artist_plays = 0
         album_plays = 0
         if track and track.artist_id:
-            for other in self._tracks_for_artist(track.artist_id):
-                for state in self._states_for_track(other.id).values():
-                    artist_plays += self._history(state, as_of)[0]
+            artist_plays = self._total_plays(
+                "artist", track.artist_id, self._tracks_for_artist(track.artist_id), as_of
+            )
         if track and track.album_id:
-            for other in self._tracks_for_album(track.album_id):
-                for state in self._states_for_track(other.id).values():
-                    album_plays += self._history(state, as_of)[0]
+            album_plays = self._total_plays(
+                "album", track.album_id, self._tracks_for_album(track.album_id), as_of
+            )
         features.set("track.globalPlayCount", math.log1p(plays))
         features.set("track.uniqueUsers", math.log1p(len(users)))
         features.set("track.favoriteCount", math.log1p(favorites))
@@ -213,7 +235,9 @@ class FeatureBuilder:
         days = None
         if last_played is not None:
             days = max(0.0, (as_of - _aware(last_played)).total_seconds() / 86400.0)
-        user_events = [event for event in events if event.user_id == context.user_id and event.track_id == track_id]
+        user_events = [
+            event for event in self._track_events(track_id, as_of, events) if event.user_id == context.user_id
+        ]
         skips = sum(1 for event in user_events if event.event_type is ListeningEventType.SKIP)
         plays = sum(
             1
@@ -255,10 +279,9 @@ class FeatureBuilder:
         days = (as_of - _aware(last)).total_seconds() / 86400.0 if last else None
         skips = sum(
             1
-            for event in events
-            if event.user_id == context.user_id
-            and event.event_type is ListeningEventType.SKIP
-            and event.track_id in {track.id for track in artist_tracks}
+            for track in artist_tracks
+            for event in self._track_events(track.id, as_of, events)
+            if event.user_id == context.user_id and event.event_type is ListeningEventType.SKIP
         )
         plays = sum(count for count, _total, _last in played)
         affinity = 0.0
@@ -454,7 +477,7 @@ class FeatureBuilder:
             jaccard(set(prev_track.genres), set(track.genres)) if prev_track and track else 0.0,
             available=prev_track is not None,
         )
-        stats = self._session_event_stats(context, as_of, events)
+        stats = self._cached_session_stats(context, as_of, events)
         tracks_played = stats["tracks"] or float(len(session_tracks))
         features.set("sessionPosition", tracks_played)
         features.set("sessionDuration", stats["duration_min"], available=stats["duration_available"])
@@ -484,6 +507,14 @@ class FeatureBuilder:
         if centroid is None:
             return None
         return cosine(tuple(float(value) for value in centroid), candidate_vec)
+
+    def _cached_session_stats(
+        self, context: RecommendationContext, as_of: datetime, events: list[ListeningEvent]
+    ) -> dict[str, float | bool]:
+        key = (as_of, context.user_id, context.session_id)
+        if key not in self._session_stats:
+            self._session_stats[key] = self._session_event_stats(context, as_of, events)
+        return self._session_stats[key]
 
     def _session_event_stats(
         self,
@@ -563,13 +594,13 @@ class FeatureBuilder:
         artist_exp = 0
         album_exp = 0
         if track and track.artist_id:
-            for item in self._tracks_for_artist(track.artist_id):
-                for item_state in self._states_for_track(item.id).values():
-                    artist_exp += self._history(item_state, as_of)[0]
+            artist_exp = self._total_plays(
+                "artist", track.artist_id, self._tracks_for_artist(track.artist_id), as_of
+            )
         if track and track.album_id:
-            for item in self._tracks_for_album(track.album_id):
-                for item_state in self._states_for_track(item.id).values():
-                    album_exp += self._history(item_state, as_of)[0]
+            album_exp = self._total_plays(
+                "album", track.album_id, self._tracks_for_album(track.album_id), as_of
+            )
         features.set("artistExposure", float(artist_exp))
         features.set("albumExposure", float(album_exp))
         days = None
