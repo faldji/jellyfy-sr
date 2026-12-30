@@ -73,6 +73,8 @@ class JellyfinItem:
     provider_ids: dict[str, str] = field(default_factory=dict)
     date_modified: datetime | None = None
     user_data: UserData | None = None
+    has_lyrics: bool = False
+    production_locations: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,8 @@ def parse_item(payload: object) -> JellyfinItem | None:
         )
         or parse_jellyfin_time(data.get("dateModified") if isinstance(data.get("dateModified"), str) else None),
         user_data=parse_user_data(data.get("userData")),
+        has_lyrics=bool(data.get("hasLyrics")),
+        production_locations=[str(p) for p in data.get("productionLocations") or [] if p],
     )
 
 

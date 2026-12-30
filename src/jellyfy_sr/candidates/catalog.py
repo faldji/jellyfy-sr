@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -38,6 +39,14 @@ def normalize_labels(values) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value for value in cleaned if value))
 
 
+def main_language(languages: list[str]) -> str | None:
+    """The language of at least 60% of these songs, if any."""
+    if not languages:
+        return None
+    best, count = Counter(languages).most_common(1)[0]
+    return best if count / len(languages) >= 0.6 else None
+
+
 @dataclass(frozen=True)
 class TrackView:
     id: uuid.UUID
@@ -48,6 +57,7 @@ class TrackView:
     genres: tuple[str, ...]
     tags: tuple[str, ...]
     duration_ms: int | None
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +66,8 @@ class ArtistView:
     name: str
     genres: tuple[str, ...]
     tags: tuple[str, ...]
+    language: str | None = None
+    country: str | None = None
 
 
 @dataclass(frozen=True)
@@ -176,15 +188,22 @@ def load_catalog(
                 [*(row.tags or ()), *(album_tags.get(row.album_id) or artist_tags.get(row.artist_id) or ())]
             ),
             duration_ms=row.duration_ms,
+            language=(row.extra_metadata or {}).get("language"),
         )
         for row in track_rows
     }
+    spoken: dict[uuid.UUID, list[str]] = {}
+    for track in tracks.values():
+        if track.artist_id and track.language:
+            spoken.setdefault(track.artist_id, []).append(track.language)
     artists = {
         row.id: ArtistView(
             id=row.id,
             name=row.name,
             genres=normalize_labels(row.genres),
             tags=normalize_labels([*(row.tags or ()), *artist_tags[row.id]]),
+            language=main_language(spoken.get(row.id, [])),
+            country=(row.extra_metadata or {}).get("country"),
         )
         for row in artist_rows
     }

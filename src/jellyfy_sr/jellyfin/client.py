@@ -33,6 +33,7 @@ ITEM_FIELDS = ",".join(
         "ArtistItems",
         "DateCreated",
         "DateLastSaved",
+        "ProductionLocations",
     ]
 )
 
@@ -52,6 +53,8 @@ class JellyfinClient(Protocol):
     ) -> ItemPage: ...
 
     def page_item_ids(self, item_type: str, *, start_index: int, limit: int) -> ItemPage: ...
+
+    def lyrics(self, item_id: str) -> list[str]: ...
 
     def page_user_items(
         self,
@@ -108,6 +111,16 @@ class HttpJellyfinClient:
         if not response.content:
             return {}
         return response.json()
+
+    def lyrics(self, item_id: str) -> list[str]:
+        try:
+            payload = self._get(f"/Audio/{item_id}/Lyrics")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return []
+            raise
+        rows = payload.get("Lyrics") if isinstance(payload, dict) else None
+        return [str(row.get("Text") or "") for row in rows or []]
 
     def system_info(self) -> SystemInfo:
         return parse_system_info(self._get("/System/Info"))

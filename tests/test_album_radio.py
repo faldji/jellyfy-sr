@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from uuid import uuid4
 
 from jellyfy_sr.candidates.artist import ArtistSimilarityGenerator
@@ -82,6 +83,41 @@ def test_album_radio_drops_unrelated_tracks(monkeypatch) -> None:
     monkeypatch.setattr(album_radio, "MIN_RESULTS", 0)
     kept = album_radio.apply_album_radio(items, ALBUM, catalog)
     assert {catalog.tracks[i.candidate.track_id].title for i in kept} == {"seed", "close"}
+
+
+def test_album_radio_keeps_to_the_language_of_the_album(monkeypatch) -> None:
+    catalog, tracks = _library()
+    tracks["seed"] = replace(tracks["seed"], language="fr")
+    tracks["close"] = replace(tracks["close"], language="en")
+    catalog.tracks.update({t.id: t for t in tracks.values()})
+    items = [
+        ScoredCandidate(scored(track.id, AUDIO_SIMILARITY, 0.9), FeatureVector(), relevance=0.5)
+        for track in tracks.values()
+    ]
+    monkeypatch.setattr(album_radio, "MIN_RESULTS", 0)
+    kept = album_radio.apply_album_radio(items, ALBUM, catalog)
+    assert {catalog.tracks[i.candidate.track_id].title for i in kept} == {"seed"}
+
+    # A short queue still fills, with the other language ranked last.
+    monkeypatch.setattr(album_radio, "MIN_RESULTS", 4)
+    kept = album_radio.apply_album_radio(items, ALBUM, catalog)
+    assert min(kept, key=lambda i: i.relevance).candidate.track_id == tracks["close"].id
+
+
+def test_album_radio_uses_country_when_there_are_no_lyrics(monkeypatch) -> None:
+    catalog, tracks = _library()
+    tracks["seed"] = replace(tracks["seed"], language="fr")
+    catalog.tracks[tracks["seed"].id] = tracks["seed"]
+    for name, country in (("seed", "FR"), ("close", "US")):
+        artist = catalog.artists[tracks[name].artist_id]
+        catalog.artists[artist.id] = replace(artist, country=country)
+    items = [
+        ScoredCandidate(scored(track.id, AUDIO_SIMILARITY, 0.9), FeatureVector(), relevance=0.5)
+        for track in tracks.values()
+    ]
+    monkeypatch.setattr(album_radio, "MIN_RESULTS", 0)
+    kept = album_radio.apply_album_radio(items, ALBUM, catalog)
+    assert {catalog.tracks[i.candidate.track_id].title for i in kept} == {"seed"}
 
 
 def test_album_radio_keeps_the_queue_going(monkeypatch) -> None:
