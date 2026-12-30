@@ -120,6 +120,21 @@ def test_album_radio_uses_country_when_there_are_no_lyrics(monkeypatch) -> None:
     assert {catalog.tracks[i.candidate.track_id].title for i in kept} == {"seed"}
 
 
+def test_album_without_lyrics_takes_the_artist_country_language(monkeypatch) -> None:
+    catalog, tracks = _library()
+    tracks["close"] = replace(tracks["close"], language="fr")
+    catalog.tracks[tracks["close"].id] = tracks["close"]
+    artist = catalog.artists[tracks["seed"].artist_id]
+    catalog.artists[artist.id] = replace(artist, country="US")
+    items = [
+        ScoredCandidate(scored(track.id, AUDIO_SIMILARITY, 0.9), FeatureVector(), relevance=0.5)
+        for track in tracks.values()
+    ]
+    monkeypatch.setattr(album_radio, "MIN_RESULTS", 0)
+    kept = album_radio.apply_album_radio(items, ALBUM, catalog)
+    assert {catalog.tracks[i.candidate.track_id].title for i in kept} == {"seed"}
+
+
 def test_album_radio_keeps_the_queue_going(monkeypatch) -> None:
     catalog, tracks = _library()
     items = [

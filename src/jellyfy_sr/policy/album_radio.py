@@ -15,6 +15,11 @@ MIN_RESULTS = 30
 OTHER_LANGUAGE_PENALTY = 1.0
 
 _HIP_HOP = "hip hop"
+# Only countries whose music is overwhelmingly in one language.
+_COUNTRY_LANGUAGE = {
+    "US": "en", "GB": "en", "AU": "en", "JM": "en",
+    "FR": "fr", "DE": "de", "IT": "it", "ES": "es",
+}
 
 
 def apply_album_radio(
@@ -32,8 +37,14 @@ def apply_album_radio(
     for track in catalog.tracks_for_album(album_id):
         seed_genres |= _genres(track, catalog)
 
-    language = main_language([t.language for t in catalog.tracks_for_album(album_id) if t.language])
-    countries = {catalog.artists[a].country for a in seeds if a in catalog.artists} - {None}
+    seed_artists = [catalog.artists[a] for a in seeds if a in catalog.artists]
+    countries = {a.country for a in seed_artists} - {None}
+    # An album without lyrics takes its artist's usual language.
+    language = (
+        main_language([t.language for t in catalog.tracks_for_album(album_id) if t.language])
+        or main_language([a.language for a in seed_artists if a.language])
+        or main_language([_COUNTRY_LANGUAGE[c] for c in countries if c in _COUNTRY_LANGUAGE])
+    )
 
     related: list[ScoredCandidate] = []
     rest: list[tuple[bool, bool, float, ScoredCandidate]] = []
