@@ -44,6 +44,26 @@ class FeatureBuilder:
     ) -> None:
         self.catalog = catalog
         self.events = events or []
+        # Candidate-independent work, shared by every build() of one request.
+        self._events_at: dict[datetime, list[ListeningEvent]] = {}
+        self._user_at: dict[datetime, list[tuple[str, float, bool]]] = {}
+        self._taste_at: dict[tuple[datetime, bool], tuple[float, ...] | None] = {}
+        self._artist_tracks: dict | None = None
+        self._album_tracks: dict | None = None
+
+    def _tracks_for_artist(self, artist_id) -> list:
+        if self._artist_tracks is None:
+            self._artist_tracks = {}
+            for track in self.catalog.tracks.values():
+                self._artist_tracks.setdefault(track.artist_id, []).append(track)
+        return self._artist_tracks.get(artist_id, [])
+
+    def _tracks_for_album(self, album_id) -> list:
+        if self._album_tracks is None:
+            self._album_tracks = {}
+            for track in self.catalog.tracks.values():
+                self._album_tracks.setdefault(track.album_id, []).append(track)
+        return self._album_tracks.get(album_id, [])
 
     def build(
         self,
@@ -54,7 +74,11 @@ class FeatureBuilder:
         as_of = _aware(as_of)
         features = FeatureVector()
         track = self.catalog.tracks.get(candidate.track_id)
-        events = [event for event in self.events if _aware(event.occurred_at) <= as_of]
+        events = self._events_at.get(as_of)
+        if events is None:
+            events = self._events_at[as_of] = [
+                event for event in self.events if _aware(event.occurred_at) <= as_of
+            ]
         self._user(features, as_of)
         self._track(features, candidate.track_id, as_of, events)
         self._user_track(features, context, candidate.track_id, as_of, events)
@@ -80,6 +104,13 @@ class FeatureBuilder:
         }
 
     def _user(self, features: FeatureVector, as_of: datetime) -> None:
+        values = self._user_at.get(as_of)
+        if values is None:
+            values = self._user_at[as_of] = self._user_values(as_of)
+        for name, value, available in values:
+            features.set(name, value, available=available)
+
+    def _user_values(self, as_of: datetime) -> list[tuple[str, float, bool]]:
         history = []
         for track_id, state in self.catalog.user_tracks.items():
             if state.last_played_at is not None and _aware(state.last_played_at) > as_of:
@@ -105,16 +136,18 @@ class FeatureBuilder:
             for _track_id, _plays, last_played, _favorite in history
             if last_played is not None
         }
-        features.set("user.totalPlays", math.log1p(total_plays))
-        features.set("user.uniqueTracks", math.log1p(unique_tracks))
-        features.set("user.uniqueArtists", math.log1p(unique_artists))
-        features.set("user.uniqueAlbums", math.log1p(unique_albums))
-        features.set("user.favoriteTracks", float(favorites))
-        features.set("user.favoriteArtists", float(fav_artists))
-        features.set("user.activeDays", float(len(played_days)))
-        features.set("user.accountAgeDays", 0.0, available=False)
-        features.set("user.activityRate", total_plays / max(1, len(played_days) or 1))
-        features.set("user.tasteStrength", min(1.0, 1.0 - math.exp(-unique_tracks / 25.0)))
+        return [
+            ("user.totalPlays", math.log1p(total_plays), True),
+            ("user.uniqueTracks", math.log1p(unique_tracks), True),
+            ("user.uniqueArtists", math.log1p(unique_artists), True),
+            ("user.uniqueAlbums", math.log1p(unique_albums), True),
+            ("user.favoriteTracks", float(favorites), True),
+            ("user.favoriteArtists", float(fav_artists), True),
+            ("user.activeDays", float(len(played_days)), True),
+            ("user.accountAgeDays", 0.0, False),
+            ("user.activityRate", total_plays / max(1, len(played_days) or 1), True),
+            ("user.tasteStrength", min(1.0, 1.0 - math.exp(-unique_tracks / 25.0)), True),
+        ]
 
     def _track(self, features: FeatureVector, track_id, as_of: datetime, events: list[ListeningEvent]) -> None:
         track = self.catalog.tracks.get(track_id)
@@ -145,11 +178,11 @@ class FeatureBuilder:
         artist_plays = 0
         album_plays = 0
         if track and track.artist_id:
-            for other in self.catalog.tracks_for_artist(track.artist_id):
+            for other in self._tracks_for_artist(track.artist_id):
                 for state in self._states_for_track(other.id).values():
                     artist_plays += self._history(state, as_of)[0]
         if track and track.album_id:
-            for other in self.catalog.tracks_for_album(track.album_id):
+            for other in self._tracks_for_album(track.album_id):
                 for state in self._states_for_track(other.id).values():
                     album_plays += self._history(state, as_of)[0]
         features.set("track.globalPlayCount", math.log1p(plays))
@@ -209,7 +242,7 @@ class FeatureBuilder:
         state = self.catalog.user_artists.get(artist_id) if artist_id else None
         if state and state.last_played_at and _aware(state.last_played_at) > as_of:
             state = None
-        artist_tracks = self.catalog.tracks_for_artist(artist_id) if artist_id else []
+        artist_tracks = self._tracks_for_artist(artist_id) if artist_id else []
         played = []
         for track in artist_tracks:
             count, total_ms, last_played = self._history(self.catalog.user_tracks.get(track.id), as_of)
@@ -324,6 +357,17 @@ class FeatureBuilder:
         features.set("recentTasteSimilarity", (recent_taste if recent_taste is not None else long_taste) or 0.0, available=(recent_taste if recent_taste is not None else long_taste) is not None)
 
     def _reconstruct_taste(
+        self,
+        as_of: datetime,
+        *,
+        recent: bool,
+    ) -> tuple[float, ...] | None:
+        key = (as_of, recent)
+        if key not in self._taste_at:
+            self._taste_at[key] = self._build_taste(as_of, recent=recent)
+        return self._taste_at[key]
+
+    def _build_taste(
         self,
         as_of: datetime,
         *,
@@ -519,11 +563,11 @@ class FeatureBuilder:
         artist_exp = 0
         album_exp = 0
         if track and track.artist_id:
-            for item in self.catalog.tracks_for_artist(track.artist_id):
+            for item in self._tracks_for_artist(track.artist_id):
                 for item_state in self._states_for_track(item.id).values():
                     artist_exp += self._history(item_state, as_of)[0]
         if track and track.album_id:
-            for item in self.catalog.tracks_for_album(track.album_id):
+            for item in self._tracks_for_album(track.album_id):
                 for item_state in self._states_for_track(item.id).values():
                     album_exp += self._history(item_state, as_of)[0]
         features.set("artistExposure", float(artist_exp))

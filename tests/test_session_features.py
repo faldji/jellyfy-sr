@@ -67,6 +67,27 @@ def test_session_features_use_as_of_events_only() -> None:
     assert features.get("tracksPlayedThisSession") == 2.0
 
 
+def test_request_work_is_shared_across_candidates(monkeypatch) -> None:
+    tracks = [_track(), _track(), _track()]
+    catalog = CatalogSnapshot(
+        tracks={track.id: track for track in tracks},
+        artists={},
+        user_tracks={},
+        user_artists={},
+        all_user_tracks={},
+    )
+    context = RecommendationContext(user_id=uuid4(), server_id=uuid4(), surface=RecommendationType.HOME)
+    as_of = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    builder = FeatureBuilder(catalog)
+    calls = []
+    build_taste = builder._build_taste
+    monkeypatch.setattr(builder, "_build_taste", lambda *args, **kwargs: (calls.append(1), build_taste(*args, **kwargs))[1])
+    for track in tracks:
+        builder.build(context, scored(track.id, PERSONAL, 1.0), as_of)
+    # Long-term and recent taste, once each rather than once per candidate.
+    assert len(calls) <= 2
+
+
 def test_search_query_sets_title_similarity() -> None:
     track = TrackView(uuid4(), None, None, "Paranoid Android", 1997, ("rock",), (), 180000)
     catalog = CatalogSnapshot(tracks={track.id: track}, artists={}, user_tracks={}, user_artists={}, all_user_tracks={})
