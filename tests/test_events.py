@@ -21,7 +21,7 @@ from jellyfy_sr.config import Settings
 from jellyfy_sr.db.behavior import BehaviorRepository
 from jellyfy_sr.db.models import (
     ListeningEvent, ListeningSession, RecommendationImpression, RecommendationOutcome,
-    Track, User, UserTrackState,
+    RecommendationRequest, Track, User, UserTrackState,
 )
 from jellyfy_sr.db.repositories import LibraryRepository
 from jellyfy_sr.domain.feedback import ListeningEventType, OutcomeStatus
@@ -487,6 +487,78 @@ def test_recommendation_links_to_behavior_and_outcomes_recompute(session: Sessio
         OutcomeStatus.MATURE.value,
         OutcomeStatus.TRAINING_READY.value,
     }
+
+
+def _shown(session: Session, server, user, track, requested) -> RecommendationOutcome:
+    request = persist_recommendation(
+        session,
+        server_id=server.id,
+        user_id=user.id,
+        recommendation_type=RecommendationType.HOME,
+        impressions=[ImpressionDraft(track_id=track.id, position=0, score=0.8)],
+        requested_at=requested,
+    )
+    session.commit()
+    return session.scalar(
+        select(RecommendationOutcome)
+        .join(RecommendationImpression)
+        .where(RecommendationImpression.recommendation_request_id == request.id)
+    )
+
+
+def _request_id(session: Session, outcome: RecommendationOutcome) -> str:
+    return str(session.get(RecommendationImpression, outcome.impression_id).recommendation_request_id)
+
+
+def test_settled_outcome_is_recomputed_only_when_its_inputs_change(session: Session) -> None:
+    server, user, track = _seed(session)
+    requested = datetime(2026, 8, 14, 12, 0, tzinfo=timezone.utc)
+    outcome = _shown(session, server, user, track, requested)
+    first = datetime.now(timezone.utc)
+    recompute_outcomes(session, Settings(), now=first)
+    assert outcome.outcome_status == OutcomeStatus.TRAINING_READY.value
+
+    recompute_outcomes(session, Settings(), now=first + timedelta(seconds=1))
+    assert outcome.updated_at == first
+    recompute_outcomes(session, Settings(), now=first + timedelta(seconds=2), full=True, batch_size=1)
+    assert outcome.updated_at == first + timedelta(seconds=2)
+    assert outcome.played is False
+
+    # A listen reported long after the outcome became training-ready, e.g. from an offline client.
+    body = _payload(
+        user, track, eventType="PLAY_COMPLETE", positionMs=180000,
+        recommendation={"requestId": _request_id(session, outcome), "position": 0},
+    )
+    assert _client_for(user).post("/api/v1/events", json=body).status_code == 200
+    recompute_outcomes(session, Settings(), now=datetime.now(timezone.utc))
+    assert outcome.played is True
+    assert outcome.completed is True
+
+
+def test_outcome_is_revisited_when_its_session_grows_to_cover_a_stored_listen(session: Session) -> None:
+    server, user, track = _seed(session)
+    requested = datetime(2026, 8, 14, 12, 0, tzinfo=timezone.utc)
+    listening = BehaviorRepository(session).create_session(
+        server_id=server.id, user_id=user.id, client_session_id=None, at=requested,
+    )
+    outcome = _shown(session, server, user, track, requested)
+    impression = session.get(RecommendationImpression, outcome.impression_id)
+    session.get(RecommendationRequest, impression.recommendation_request_id).session_id = listening.id
+    BehaviorRepository(session).insert_listening_event(
+        user_id=user.id, server_id=server.id, track_id=track.id,
+        event_type=ListeningEventType.PLAY_COMPLETE.value,
+        occurred_at=requested + timedelta(minutes=45), source="jellyfy-mobile",
+        source_event_id=uuid4().hex, position_ms=180000, duration_ms=180000,
+    )
+    session.commit()
+    first = datetime.now(timezone.utc)
+    recompute_outcomes(session, Settings(), now=first)
+    assert outcome.played is False
+
+    listening.last_activity_at = datetime.now(timezone.utc)
+    session.commit()
+    recompute_outcomes(session, Settings(), now=datetime.now(timezone.utc))
+    assert outcome.played is True
 
 
 def test_skip_without_timing_is_rejected(session: Session) -> None:

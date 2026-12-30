@@ -37,7 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     embeddings.add_argument("--full", action="store_true", help="Recompute even when unchanged")
     embeddings.add_argument("--no-audio", action="store_true", help="Skip CLAP audio embedding")
     embeddings.add_argument("--limit", type=int, default=None, help="Max audio files to process")
-    sub.add_parser("outcomes", help="Recompute recommendation outcomes from raw events")
+    outcomes = sub.add_parser("outcomes", help="Recompute recommendation outcomes from raw events")
+    outcomes.add_argument(
+        "--full", action="store_true", help="Recompute all of them, after changing the outcome rules or settings"
+    )
 
     dataset = sub.add_parser("dataset", help="Training dataset commands")
     dataset_sub = dataset.add_subparsers(dest="dataset_command", required=True)
@@ -84,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(asdict(report), indent=2, default=str))
         return 1 if report.audio_failed else 0
     if args.command == "outcomes":
-        updated = run_outcomes()
+        updated = run_outcomes(full=args.full)
         print(json.dumps({"updated": updated}))
         return 0
     if args.command == "dataset" and args.dataset_command == "build":

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import DateTime, and_, cast, exists, func, or_, select
+from sqlalchemy.orm import Session, aliased, load_only
 
 from jellyfy_sr.config import Settings
 from jellyfy_sr.db.behavior import BehaviorRepository
@@ -21,6 +21,9 @@ from jellyfy_sr.db.repositories import utcnow
 from jellyfy_sr.domain.feedback import ListeningEventType, OutcomeStatus
 
 COMPLETION_RATIO = 0.90
+BATCH_SIZE = 500
+# Covers an event whose transaction commits after a run has already read past it.
+INGEST_MARGIN = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -281,20 +284,58 @@ def apply_snapshot(outcome: RecommendationOutcome, snapshot: OutcomeSnapshot, no
     outcome.updated_at = now
 
 
-def recompute_outcomes(session: Session, settings: Settings, *, now: datetime | None = None) -> int:
+def _ingested_at(event):
+    # Events the server writes itself carry no receivedAt; their occurred_at is the write time.
+    received = event.extra_metadata["receivedAt"].astext
+    return func.coalesce(cast(received, DateTime(timezone=True)), event.occurred_at)
+
+
+def _can_change():
+    """Outcomes whose inputs may differ since they were last computed.
+
+    No outcome is ever closed for good: a client can report a listen for an old
+    request at any time. So besides the ones still waiting on the clock, look for
+    events and session activity newer than the outcome itself.
+    """
+    cutoff = RecommendationOutcome.updated_at - INGEST_MARGIN
+    listen = aliased(ListeningEvent)
+    neighbour = aliased(ListeningEvent)
+    of_impression = and_(
+        listen.user_id == RecommendationRequest.user_id,
+        listen.track_id == RecommendationImpression.track_id,
+        listen.occurred_at >= RecommendationRequest.requested_at,
+    )
+    # A longer session can take in events that used to fall after its end.
+    session_moved = or_(
+        exists().where(
+            ListeningSession.id == RecommendationRequest.session_id,
+            ListeningSession.last_activity_at > cutoff,
+        ),
+        exists().where(
+            neighbour.session_id == RecommendationRequest.session_id,
+            _ingested_at(neighbour) > cutoff,
+        ),
+    )
+    return or_(
+        RecommendationOutcome.outcome_status != OutcomeStatus.TRAINING_READY.value,
+        exists().where(of_impression, _ingested_at(listen) > cutoff),
+        and_(exists().where(of_impression), session_moved),
+    )
+
+
+def recompute_outcomes(
+    session: Session,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    full: bool = False,
+    batch_size: int = BATCH_SIZE,
+) -> int:
+    """Recompute in committed batches. Use ``full`` after changing the outcome rules or settings."""
     clock = _aware(now or utcnow())
     behavior = BehaviorRepository(session)
-    return _recompute_with_execute(session, behavior, settings, clock, 0)
-
-
-def _recompute_with_execute(
-    session: Session,
-    behavior: BehaviorRepository,
-    settings: Settings,
-    clock: datetime,
-    updated: int,
-) -> int:
-    result = session.execute(
+    # Only the columns the rules read: a request's context is large and would repeat per row.
+    query = (
         select(RecommendationOutcome, RecommendationImpression, RecommendationRequest)
         .join(
             RecommendationImpression,
@@ -304,23 +345,48 @@ def _recompute_with_execute(
             RecommendationRequest,
             RecommendationImpression.recommendation_request_id == RecommendationRequest.id,
         )
+        .options(
+            load_only(
+                RecommendationImpression.recommendation_request_id,
+                RecommendationImpression.track_id,
+                RecommendationImpression.shown_at,
+            ),
+            load_only(
+                RecommendationRequest.user_id,
+                RecommendationRequest.session_id,
+                RecommendationRequest.requested_at,
+            ),
+        )
+        .order_by(RecommendationOutcome.id)
+        .limit(batch_size)
     )
-    for outcome, impression, request in result.all():
-        events = behavior.events_for_user_track(
-            request.user_id, impression.track_id, since=request.requested_at
-        )
-        session_row = session.get(ListeningSession, request.session_id) if request.session_id else None
-        snapshot = derive_outcome(
-            request=request,
-            impression=impression,
-            events=events,
-            session_row=session_row,
-            now=clock,
-            inactivity_minutes=settings.session.inactivity_minutes,
-            later_replay_days=settings.outcomes.later_replay_days,
-            favorite_window_days=settings.outcomes.favorite_window_days,
-            training_ready_hours=settings.outcomes.training_ready_hours,
-        )
-        apply_snapshot(outcome, snapshot, clock)
-        updated += 1
-    return updated
+    if not full:
+        query = query.where(_can_change())
+    updated = 0
+    last_id = None
+    while True:
+        rows = session.execute(
+            query if last_id is None else query.where(RecommendationOutcome.id > last_id)
+        ).all()
+        if not rows:
+            return updated
+        last_id = rows[-1][0].id
+        for outcome, impression, request in rows:
+            events = behavior.events_for_user_track(
+                request.user_id, impression.track_id, since=request.requested_at
+            )
+            session_row = session.get(ListeningSession, request.session_id) if request.session_id else None
+            snapshot = derive_outcome(
+                request=request,
+                impression=impression,
+                events=events,
+                session_row=session_row,
+                now=clock,
+                inactivity_minutes=settings.session.inactivity_minutes,
+                later_replay_days=settings.outcomes.later_replay_days,
+                favorite_window_days=settings.outcomes.favorite_window_days,
+                training_ready_hours=settings.outcomes.training_ready_hours,
+            )
+            apply_snapshot(outcome, snapshot, clock)
+        updated += len(rows)
+        session.commit()

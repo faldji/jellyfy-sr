@@ -36,7 +36,7 @@ Jellyfin sync, embeddings and outcome labelling then run on a schedule.
 | `jellyfy sync [--full]` | Mirror the Jellyfin library, users and favorites |
 | `jellyfy enrich [--refresh] [--limit N]` | Genre and mood tags from MusicBrainz and TheAudioDB |
 | `jellyfy embeddings [--full] [--no-audio] [--limit N]` | Audio, metadata and taste vectors |
-| `jellyfy outcomes` | Label shown recommendations from listening events |
+| `jellyfy outcomes [--full]` | Label shown recommendations from listening events. Only those that can still change; `--full` redoes all, after changing the rules or `outcomes`/`session` settings |
 | `jellyfy dataset build` | Export the training examples as JSONL |
 | `jellyfy train [--promote] [--dry-run] [--sync]` | Train and evaluate a new bundle |
 | `jellyfy evaluate [--version V]` | Score a saved bundle |
