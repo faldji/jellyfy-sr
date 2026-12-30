@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from jellyfy_sr.config import Settings
 from jellyfy_sr.db.models import (
@@ -172,6 +172,8 @@ def build_dataset(session: Session, settings: Settings) -> list[TrainingExample]
         .join(Track, Track.id == RecommendationImpression.track_id)
         .where(RecommendationOutcome.outcome_status == OutcomeStatus.TRAINING_READY.value)
         .order_by(RecommendationRequest.requested_at, RecommendationImpression.position)
+        # A request's context is large and the join repeats it per impression; load it once each.
+        .options(defer(RecommendationRequest.context))
     )
     if settings.training.excluded_users:
         stmt = stmt.where(
