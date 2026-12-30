@@ -13,14 +13,16 @@ from jellyfy_sr.domain.candidate import (
 )
 from jellyfy_sr.domain.recommendation import RecommendationType
 
+# Radios recall around the seed; taste/personal/exploration are kept near zero so they
+# do not dilute it. Session stays because radio sessions are seeded from the radio itself.
 RADIO_DEFAULT = {
     ARTIST_SIMILARITY: 200,
-    AUDIO_SIMILARITY: 150,
+    AUDIO_SIMILARITY: 200,
     METADATA: 100,
-    TASTE: 75,
-    SESSION: 75,
-    PERSONAL: 25,
-    EXPLORATION: 25,
+    SESSION: 50,
+    TASTE: 10,
+    PERSONAL: 0,
+    EXPLORATION: 0,
 }
 
 SURFACE_QUOTAS: dict[RecommendationType, dict[str, int]] = {
@@ -43,13 +45,13 @@ SURFACE_QUOTAS: dict[RecommendationType, dict[str, int]] = {
         EXPLORATION: 25,
     },
     RecommendationType.TRACK_RADIO: {
-        AUDIO_SIMILARITY: 200,
+        AUDIO_SIMILARITY: 250,
         ARTIST_SIMILARITY: 125,
         METADATA: 100,
-        TASTE: 75,
-        SESSION: 75,
-        PERSONAL: 25,
-        EXPLORATION: 50,
+        SESSION: 50,
+        TASTE: 10,
+        PERSONAL: 0,
+        EXPLORATION: 0,
     },
     RecommendationType.ARTIST_RADIO: dict(RADIO_DEFAULT),
     RecommendationType.ALBUM_RADIO: dict(RADIO_DEFAULT),

@@ -20,9 +20,9 @@ recommendation:
   exploration_rate:
     HOME: 0.10
     NEXT: 0.10
-    TRACK_RADIO: 0.10
-    ARTIST_RADIO: 0.10
-    ALBUM_RADIO: 0.10
+    TRACK_RADIO: 0.0
+    ARTIST_RADIO: 0.0
+    ALBUM_RADIO: 0.0
 
 training:
   schedule: "daily"

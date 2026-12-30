@@ -61,9 +61,14 @@ SURFACE_WEIGHTS: dict[str, dict[str, float]] = {
         "artistContinuity": 0.05,
     },
     "SEARCH": {"queryMatchSimilarity": 0.22},
-    "TRACK_RADIO": {"audioSimilarity": 0.14, "artistSimilarity": 0.06, "sessionSimilarity": 0.04},
-    "ARTIST_RADIO": {"artistSimilarity": 0.16, "albumSimilarity": 0.04},
-    "ALBUM_RADIO": {"albumSimilarity": 0.14, "artistSimilarity": 0.08, "sessionSimilarity": 0.04},
+    "TRACK_RADIO": {"audioSimilarity": 0.26, "artistSimilarity": 0.10, "sessionSimilarity": 0.02},
+    "ARTIST_RADIO": {"artistSimilarity": 0.28, "audioSimilarity": 0.12, "albumSimilarity": 0.04},
+    "ALBUM_RADIO": {
+        "albumSimilarity": 0.22,
+        "artistSimilarity": 0.10,
+        "audioSimilarity": 0.12,
+        "sessionSimilarity": 0.02,
+    },
 }
 
 
@@ -83,9 +88,10 @@ class RecommendationSettings(BaseModel):
         default_factory=lambda: {
             "HOME": 0.10,
             "NEXT": 0.10,
-            "TRACK_RADIO": 0.10,
-            "ARTIST_RADIO": 0.10,
-            "ALBUM_RADIO": 0.10,
+            # A radio stays on its seed, so it gets no exploration slots.
+            "TRACK_RADIO": 0.0,
+            "ARTIST_RADIO": 0.0,
+            "ALBUM_RADIO": 0.0,
         }
     )
 
