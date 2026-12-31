@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from jellyfy_sr.candidates.catalog import ArtistView, CatalogSnapshot, TrackView, main_language
 from jellyfy_sr.policy.diversity import ScoredCandidate
+from jellyfy_sr.policy.script import script_language
 
 OTHER_LANGUAGE_PENALTY = 1.0
 # Track and artist radios stay short rather than switch language; below this the queue could stall.
@@ -23,12 +24,17 @@ def seed_language(
     tracks: Iterable[TrackView], artists: list[ArtistView]
 ) -> tuple[str | None, set[str]]:
     """The seed's language and countries. A seed without lyrics takes its artist's."""
+    tracks = list(tracks)
     countries = {a.country for a in artists} - {None}
     language = (
         main_language([t.language for t in tracks if t.language])
         or main_language([a.language for a in artists if a.language])
         or main_language([_COUNTRY_LANGUAGE[c] for c in countries if c in _COUNTRY_LANGUAGE])
     )
+    if not language and not countries:
+        name = artists[0].name if artists else ""
+        guesses = [script_language(t.title, name) for t in tracks]
+        language = main_language([g for g in guesses if g])
     return language, countries
 
 
@@ -42,7 +48,11 @@ def language_fits(
     spoken = track.language or (artist.language if artist else None)
     if spoken:
         return spoken == language
-    return not (countries and artist and artist.country) or artist.country in countries
+    if artist and artist.country:
+        return not countries or artist.country in countries
+    written = script_language(track.title, artist.name if artist else "")
+    # Chinese characters alone may just as well be Japanese.
+    return written in (None, language) or (written == "zh" and language == "ja")
 
 
 def apply_seed_language(

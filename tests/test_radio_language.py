@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from jellyfy_sr.domain.candidate import AUDIO_SIMILARITY, scored
 from jellyfy_sr.features.vector import FeatureVector
 from jellyfy_sr.policy import language_fit
 from jellyfy_sr.policy.diversity import ScoredCandidate
+from jellyfy_sr.policy.script import script_language
 from tests.test_album_radio import _library
 
 
@@ -42,6 +45,39 @@ def test_seed_without_language_data_filters_nothing(monkeypatch) -> None:
 
     kept = language_fit.apply_seed_language(items, catalog, seed_track_id=tracks["seed"].id)
     assert len(kept) == 4
+
+
+def test_tracks_without_data_are_judged_by_their_script(monkeypatch) -> None:
+    monkeypatch.setattr(language_fit, "MIN_SAME_LANGUAGE", 0)
+    catalog, tracks, items = _setup(seed="fr")
+    for name, title in {"close": "น้ำแดงน้ำส้ม", "far": "Nuit (夜)", "indie": "Δ"}.items():
+        catalog.tracks[tracks[name].id] = replace(tracks[name], title=title)
+
+    kept = language_fit.apply_seed_language(items, catalog, seed_track_id=tracks["seed"].id)
+    assert _titles(catalog, kept) == {"seed", "Nuit (夜)", "Δ"}
+
+
+def test_language_metadata_beats_the_script(monkeypatch) -> None:
+    monkeypatch.setattr(language_fit, "MIN_SAME_LANGUAGE", 0)
+    catalog, tracks, items = _setup(seed="fr", close="fr")
+    catalog.tracks[tracks["close"].id] = replace(tracks["close"], title="น้ำแดงน้ำส้ม")
+
+    kept = language_fit.apply_seed_language(items, catalog, seed_track_id=tracks["seed"].id)
+    assert "น้ำแดงน้ำส้ม" in _titles(catalog, kept)
+
+
+@pytest.mark.parametrize(
+    ("title", "artist", "expected"),
+    [
+        ("夜に駆ける", "YOASOBI", "ja"),
+        ("First Love", "宇多田ヒカル", "ja"),
+        ("Кино", "", "ru"),
+        ("Bonne nuit, été", "Stromae", None),
+        ("ＡＥＳＴＨＥＴＩＣ", "", None),
+    ],
+)
+def test_script_language(title: str, artist: str, expected: str | None) -> None:
+    assert script_language(title, artist) == expected
 
 
 def test_nearly_empty_radio_is_topped_up_with_the_other_language_last(monkeypatch) -> None:
