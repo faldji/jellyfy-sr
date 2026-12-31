@@ -24,7 +24,7 @@ def finite_vector(values: Sequence[float] | None, dimensions: int | None = None)
     if values is None:
         return None
     vector = to_tuple(values)
-    if not vector or not all(math.isfinite(value) for value in vector):
+    if not vector or not all(map(math.isfinite, vector)):
         return None
     if dimensions is not None and len(vector) != dimensions:
         return None
@@ -95,8 +95,9 @@ def track_embeddings(
     dimensions: int,
 ) -> dict[uuid.UUID, tuple[float, ...]]:
     """Vectors from this model that still match their track's source (file or metadata)."""
-    rows = session.scalars(
-        select(TrackEmbedding).where(
+    # Columns only: building thousands of ORM objects per request is measurable.
+    rows = session.execute(
+        select(TrackEmbedding.track_id, TrackEmbedding.source_hash, TrackEmbedding.embedding).where(
             TrackEmbedding.kind == kind,
             TrackEmbedding.model_name == model_name,
             TrackEmbedding.model_version == model_version,
@@ -104,11 +105,11 @@ def track_embeddings(
         )
     )
     out: dict[uuid.UUID, tuple[float, ...]] = {}
-    for row in rows:
-        expected = source_hashes.get(row.track_id)
-        vector = finite_vector(row.embedding, dimensions)
-        if expected and row.source_hash == expected and vector is not None:
-            out[row.track_id] = vector
+    for track_id, source_hash, embedding in rows:
+        expected = source_hashes.get(track_id)
+        vector = finite_vector(embedding, dimensions)
+        if expected and source_hash == expected and vector is not None:
+            out[track_id] = vector
     return out
 
 

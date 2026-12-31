@@ -20,7 +20,7 @@ def l2_normalize(values: Sequence[float] | np.ndarray) -> np.ndarray:
 
 
 def to_tuple(values: Sequence[float] | np.ndarray) -> tuple[float, ...]:
-    return tuple(float(item) for item in as_array(values).tolist())
+    return tuple(as_array(values).tolist())
 
 
 def cosine(left: Sequence[float] | np.ndarray, right: Sequence[float] | np.ndarray) -> float:

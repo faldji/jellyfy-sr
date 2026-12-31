@@ -7,6 +7,8 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
+from operator import mul
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -295,9 +297,10 @@ def load_catalog(
 def cosine(left: tuple[float, ...] | list[float], right: tuple[float, ...] | list[float]) -> float:
     if not left or not right or len(left) != len(right):
         return 0.0
-    dot = sum(a * b for a, b in zip(left, right))
-    norm_l = math.sqrt(sum(a * a for a in left))
-    norm_r = math.sqrt(sum(b * b for b in right))
+    # map(mul) keeps the same products and summation as a generator, without its per-element overhead.
+    dot = sum(map(mul, left, right))
+    norm_l = math.sqrt(sum(map(mul, left, left)))
+    norm_r = math.sqrt(sum(map(mul, right, right)))
     if norm_l == 0.0 or norm_r == 0.0:
         return 0.0
     return dot / (norm_l * norm_r)
@@ -315,10 +318,14 @@ def jaccard(left: set[str], right: set[str]) -> float:
 def tokenize(*parts: str | None) -> set[str]:
     tokens: set[str] = set()
     for part in parts:
-        if not part:
-            continue
-        for raw in part.lower().replace("/", " ").replace("-", " ").split():
-            cleaned = "".join(char for char in raw if char.isalnum())
-            if len(cleaned) > 1:
-                tokens.add(cleaned)
+        if part:
+            tokens |= _part_tokens(part)
     return tokens
+
+
+# Library strings repeat across tracks and requests.
+@lru_cache(maxsize=65536)
+def _part_tokens(part: str) -> frozenset[str]:
+    words = part.lower().replace("/", " ").replace("-", " ").split()
+    cleaned = ("".join(char for char in word if char.isalnum()) for word in words)
+    return frozenset(word for word in cleaned if len(word) > 1)
